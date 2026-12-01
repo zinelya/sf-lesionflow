@@ -19,9 +19,12 @@ Usage: lst_ai_prob.py --output_prob P.nii.gz --work_dir W [lst args ...]
 """
 
 import argparse
+import glob
+import importlib
 import os
 import runpy
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -35,6 +38,40 @@ INJECT = (
 )
 
 
+def _import_segment():
+    """Import LST-AI's segment module, trying both known package names.
+
+    Old containers (frheault/sf-lesionflow-lst_ai) use 'LST_AI' (uppercase).
+    New containers (jqmcginnis/lst-ai v2.x) use 'lst_ai' (lowercase).
+    """
+    for pkg_name in ('LST_AI', 'lst_ai'):
+        try:
+            return importlib.import_module(f'{pkg_name}.segment')
+        except ModuleNotFoundError:
+            continue
+    sys.exit(
+        "Error: cannot find LST-AI segment module. Is lst-ai installed?\n"
+        "Tried: LST_AI.segment, lst_ai.segment"
+    )
+
+
+def _find_one(work_dir, pattern, description):
+    """Glob for exactly one file matching pattern in work_dir; exit loudly if not found."""
+    matches = glob.glob(os.path.join(work_dir, pattern))
+    if len(matches) == 0:
+        contents = os.listdir(work_dir) if os.path.isdir(work_dir) else ['<dir missing>']
+        sys.exit(
+            f"Error: {description} not found in {work_dir} (pattern: {pattern})\n"
+            f"Directory contents: {contents}"
+        )
+    if len(matches) > 1:
+        sys.exit(
+            f"Error: multiple matches for {description} in {work_dir} (pattern: {pattern})\n"
+            f"Matches: {matches}"
+        )
+    return matches[0]
+
+
 def main():
     # allow_abbrev=False: otherwise lst's own --output is prefix-matched to --output_prob
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -45,7 +82,8 @@ def main():
     if "--temp" in lst_args:
         sys.exit("Error: pass --work_dir instead of --temp")
 
-    import LST_AI.segment as seg
+    seg = _import_segment()
+
     with open(seg.__file__) as f:
         src = f.read()
     if src.count(ANCHOR) != 1:
@@ -55,7 +93,15 @@ def main():
 
     work_dir = os.path.abspath(args.work_dir)
     os.makedirs(work_dir, exist_ok=True)
-    lst_script = os.path.join(os.path.dirname(seg.__file__), "lst")
+
+    # Locate the `lst` driver script: prefer PATH (entry_point), fall back to
+    # the package directory (older layout where lst lives next to segment.py).
+    lst_script = shutil.which('lst')
+    if lst_script is None:
+        lst_script = os.path.join(os.path.dirname(seg.__file__), "lst")
+    if not os.path.isfile(lst_script):
+        sys.exit(f"Error: lst script not found in PATH or next to {seg.__file__}")
+
     sys.argv = [lst_script] + lst_args + ["--temp", work_dir]
     try:
         runpy.run_path(lst_script, run_name="__main__")
@@ -63,13 +109,17 @@ def main():
         if e.code not in (None, 0):
             raise
 
-    # File names are fixed inside the lst driver script.
-    prob_mni = os.path.join(work_dir, "sub-X_ses-Y_space-mni_seg-lst_prob.nii.gz")
-    flair_ref = os.path.join(work_dir, "sub-X_ses-Y_space-flair_desc-stripped_FLAIR.nii.gz")
+    # Locate intermediate files in work_dir using glob patterns.
+    # LST-AI derives the filename prefix from the BIDS entities in the input paths,
+    # so we cannot predict it; glob for the known suffixes instead.
+    prob_mni = _find_one(work_dir, "*_space-mni_seg-lst_prob.nii.gz",
+                         "MNI-space probability map")
+    flair_ref = _find_one(work_dir, "*_space-flair_desc-stripped_FLAIR.nii.gz",
+                          "stripped FLAIR reference in native space")
     affine = os.path.join(work_dir, "affine_flair_to_mni.mat")
-    for p in (prob_mni, flair_ref, affine):
-        if not os.path.isfile(p):
-            sys.exit(f"Error: expected LST-AI intermediate missing: {p}")
+    if not os.path.isfile(affine):
+        sys.exit(f"Error: affine transform not found: {affine}\n"
+                 f"Directory contents: {os.listdir(work_dir)}")
 
     threads = os.environ.get("OMP_NUM_THREADS", "1")
     cmd = (f"greedy -threads {threads} -d 3 -rf {flair_ref} -ri LINEAR -rm {prob_mni} "

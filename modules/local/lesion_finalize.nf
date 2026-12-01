@@ -16,13 +16,14 @@ process LESION_FINALIZE {
     task.ext.when == null || task.ext.when
 
     script:
-    def label       = AlgorithmSelection.BIDS_LABEL[algo]
-    def space       = task.ext.space ?: 'MNI'
-    def apply_mask  = task.ext.apply_brainmask ? '--apply_brainmask' : ''
-    def dilation    = task.ext.dilation != null ? task.ext.dilation : 1
-    def input_space = task.ext.input_space ?: 'MNI'
-    def zscore      = algo == 'fast_outlier' ? '--zscore' : ''
-    def prob_arg    = prob ? "--prob ${prob}" : ''
+    def label         = AlgorithmSelection.BIDS_LABEL[algo]
+    def space         = task.ext.space ?: 'MNI'
+    def apply_mask    = task.ext.apply_brainmask ? '--apply_brainmask' : ''
+    def dilation      = task.ext.dilation != null ? task.ext.dilation : 1
+    def input_space   = task.ext.input_space ?: 'MNI'
+    def zscore        = algo == 'fast_outlier' ? '--zscore' : ''
+    def prob_arg      = prob ? "--prob ${prob}" : ''
+    def brainmask_arg = brainmask ? "--brainmask ${brainmask}" : ''
     """
     finalize_lesion.py \\
         --prefix ${meta.id} \\
@@ -32,7 +33,7 @@ process LESION_FINALIZE {
         --binary ${binary} \\
         ${prob_arg} \\
         --template ${template} \\
-        --brainmask ${brainmask} \\
+        ${brainmask_arg} \\
         ${apply_mask} \\
         --dilation ${dilation} \\
         --input_space ${input_space} \\

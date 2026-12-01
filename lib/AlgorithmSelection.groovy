@@ -25,13 +25,20 @@ class AlgorithmSelection {
     // (--lesion_brainmask unstripped, the default).
     static final Set<String> UNSTRIPPED_INPUT = ['samseg', 'wmh_synthseg', 'mars_wmh', 'bawil', 'mindglide'] as Set
 
+    // Level A algorithms that handle their own preprocessing and can run directly on raw BIDS
+    // data (no MNI registration, no skull-stripping from the pipeline's side).
+    // Activated automatically when --skip_preproc is used.
+    static final List<String> NATIVE_COMPATIBLE = [
+        'wmh_synthseg', 'shivai', 'lst_ai', 'samseg', 'mars_wmh', 'mindglide'
+    ].asImmutable()
+
     // Container image of each algorithm's SEGMENTATION_* process (used by PROBE_VERSIONS to report
     // versions from inside the very same image). Keep in sync with modules/local/lesion_segmentation.nf
     // -- tests/validate_outputs.py --check-containers compares the two.
     static final Map<String, String> CONTAINER = [
-        lst_ai      : 'frheault/sf-lesionflow-lst_ai:1.1.0',
+        lst_ai      : 'jqmcginnis/lst-ai:v2.0.0rc1-cpu',
         samseg      : 'freesurfer/freesurfer:7.4.1',
-        wmh_synthseg: 'frheault/sf-lesionflow-wmh_synthseg:1.0.0',
+        wmh_synthseg: 'docker.io/stanislasthoumyre/wmh-synthseg-minimal:1.0.0',
         fast_outlier: 'frheault/sf-lesionflow-fast_outlier:1.0.0',
         flames      : 'frheault/sf-lesionflow-flames:1.0.0',
         truenet     : 'frheault/sf-lesionflow-truenet:1.0.0',
@@ -41,7 +48,7 @@ class AlgorithmSelection {
         mars_wmh    : 'ghcr.io/miac-research/wmh-nnunet:1.0.2',
         bawil       : 'frheault/sf-lesionflow-bawil:1.0.0',
         mimosa      : 'frheault/sf-lesionflow-mimosa:1.0.0',
-        shivai      : 'frheault/sf-lesionflow-shivai:1.0.0',
+        shivai      : 'stanislasthoumyre/shivai:2.0.0',
         mindglide   : 'frheault/sf-lesionflow-mindglide:1.0.0',
         synthseg    : 'freesurfer/freesurfer:7.4.1'   // PREPROC_SYNTHSEG (SegCSVD's parcellation input)
     ]
@@ -87,6 +94,17 @@ class AlgorithmSelection {
         if (active.isEmpty()) {
             throw new IllegalArgumentException("--skip_algorithms excludes every algorithm -- nothing left to run.")
         }
+
+        // --skip_preproc restricts execution to Level A algorithms only.
+        if (params.get('skip_preproc', false)) {
+            active = active.intersect(NATIVE_COMPATIBLE as Set)
+            if (active.isEmpty()) {
+                throw new IllegalArgumentException(
+                    "--skip_preproc restricts algorithms to native-compatible set: ${NATIVE_COMPATIBLE.join(', ')}. " +
+                    "None of your selected algorithms are in this set.")
+            }
+        }
+
         return active
     }
 
