@@ -17,7 +17,8 @@ process SEGMENTATION_WMH_SYNTHSEG {
     script:
     def label_id    = task.ext.label_id ?: 77
     def use_gpu     = task.ext.gpu
-    def device_args = use_gpu ? "--device cuda --crop" : "--device cpu --crop --threads 1"
+    def device_args = use_gpu ? "--device cuda" : "--device cpu --threads 1"
+    def crop        = task.ext.no_crop ? "" : "--crop"
     """
     # Resolve conform_synthseg.py from Nextflow bin/ before FreeSurfer modifies PATH
     _CONFORM_SCRIPT=\$(which conform_synthseg.py)
@@ -35,7 +36,8 @@ process SEGMENTATION_WMH_SYNTHSEG {
     mri_WMHsynthseg --i ${flair} \
                     --o multiclass.nii.gz \
                     --save_lesion_probabilities \
-                    ${device_args}
+                    ${device_args} \
+                    ${crop}
 
     fspython \$_CONFORM_SCRIPT --input multiclass.nii.gz --ref ${flair} \
              --output ${meta.id}_wmh-synthseg_binary.nii.gz --label_id ${label_id}

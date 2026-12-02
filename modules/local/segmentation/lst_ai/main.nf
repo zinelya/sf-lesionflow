@@ -11,7 +11,7 @@ process SEGMENTATION_LST_AI {
 
     output:
     tuple val(meta), path("*__space-flair_label-WMlesion_desc-lst_mask.nii.gz") , emit: lesion_mask
-    tuple val(meta), path("*__mask_lesion_stats.csv")                           , emit: lesion_stats
+    tuple val(meta), path("*__mask_lesion_stats.csv")                           , emit: lesion_stats  , optional: true
     tuple val(meta), path("*__space-flair_seg-WMlesion_desc-lst_probseg.nii.gz"), emit: probability_map
     tuple val(meta), path("*__space-flair_label-WMlesion_desc-lst_dseg.nii.gz") , emit: lesion_dseg      , optional: true
     tuple val(meta), path("*__annotated_lesion_stats.csv")                      , emit: lesion_stats_dseg, optional: true
@@ -52,13 +52,25 @@ process SEGMENTATION_LST_AI {
         $segment_only \
         $fast_mode
 
-    mv lst_output/space-flair_seg-lst.nii.gz ${prefix}__space-flair_label-WMlesion_desc-lst_mask.nii.gz
-    mv lst_output/lesion_stats.csv ${prefix}__mask_lesion_stats.csv
-    mv lst_output/space-flair_prob-lst.nii.gz ${prefix}__space-flair_seg-WMlesion_desc-lst_probseg.nii.gz
+    # LST-AI v2.0.0rc1 writes all results to lst_temp/, not lst_output/
+    # Mask: *space-flair_seg-lst.nii.gz (lowercase flair)
+    mv \$(ls lst_temp/*space-flair_seg-lst.nii.gz) ${prefix}__space-flair_label-WMlesion_desc-lst_mask.nii.gz
 
-    if [[ -f lst_output/space-flair_desc-annotated_seg-lst.nii.gz ]]; then
-        mv lst_output/space-flair_desc-annotated_seg-lst.nii.gz ${prefix}__space-flair_label-WMlesion_desc-lst_dseg.nii.gz
-        mv lst_output/annotated_lesion_stats.csv ${prefix}__annotated_lesion_stats.csv
+    # Stats CSV: absent when --segment_only is used
+    if [[ -f lst_temp/lesion_stats.csv ]]; then
+        mv lst_temp/lesion_stats.csv ${prefix}__mask_lesion_stats.csv
+    fi
+
+    # Probability map: *space-FLAIR_seg-lst_prob.nii.gz (uppercase FLAIR)
+    mv \$(ls lst_temp/*space-FLAIR_seg-lst_prob.nii.gz) ${prefix}__space-flair_seg-WMlesion_desc-lst_probseg.nii.gz
+
+    # Annotated segmentation: optional, only produced without --segment_only
+    ANNOT=\$(ls lst_temp/*space-flair_desc-annotated_seg-lst.nii.gz 2>/dev/null || true)
+    if [[ -n "\$ANNOT" ]]; then
+        mv "\$ANNOT" ${prefix}__space-flair_label-WMlesion_desc-lst_dseg.nii.gz
+        if [[ -f lst_temp/annotated_lesion_stats.csv ]]; then
+            mv lst_temp/annotated_lesion_stats.csv ${prefix}__annotated_lesion_stats.csv
+        fi
     fi
 
     rm -rf lst_temp lst_output
