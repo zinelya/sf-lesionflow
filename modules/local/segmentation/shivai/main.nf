@@ -16,7 +16,11 @@ process SEGMENTATION_SHIVAI {
 
     script:
     def input_type        = task.ext.input_type                                                                      ?: 'standard'
-    def brain_seg         = task.ext.brain_seg                                                                       ?: 'shiva'
+    // When ext.use_cpu is explicitly false (GPU mode), default brain_seg to shiva_gpu.
+    // ext.brain_seg always wins if set explicitly.
+    def use_cpu_flag      = task.ext.use_cpu != null ? task.ext.use_cpu : true
+    def use_cpu           = use_cpu_flag ? '--use_cpu' : ''
+    def brain_seg         = task.ext.brain_seg                                                                       ?: (use_cpu_flag ? 'shiva' : 'shiva_gpu')
     def threshold         = task.ext.threshold         != null ? "--threshold ${task.ext.threshold}"               : ''
     def threshold_pvs     = task.ext.threshold_pvs     != null ? "--threshold_pvs ${task.ext.threshold_pvs}"       : ''
     def threshold_wmh     = task.ext.threshold_wmh     != null ? "--threshold_wmh ${task.ext.threshold_wmh}"       : ''
@@ -56,7 +60,7 @@ process SEGMENTATION_SHIVAI {
         --brain_seg ${brain_seg} \
         --model /opt/shivai/models \
         --config /opt/shivai/shiva_config.yaml \
-        --use_cpu \
+        ${use_cpu} \
         ${threshold} \
         ${threshold_pvs} \
         ${threshold_wmh} \
