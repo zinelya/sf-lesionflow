@@ -16,6 +16,7 @@ import json
 
 import nibabel as nib
 import numpy as np
+from nibabel.processing import resample_from_to
 from scipy.ndimage import binary_dilation
 
 
@@ -36,16 +37,21 @@ def build_arg_parser():
     return p
 
 
-def load_on_grid(path, ref, what):
+def load_on_grid(path, ref, what, interp_order=1):
     img = nib.load(path)
     data = np.asanyarray(img.dataobj)
     data = np.squeeze(data)
     if data.ndim != 3:
         raise SystemExit(f"{what} '{path}' is {data.ndim}D, expected 3D")
-    if data.shape != ref.shape[:3]:
-        raise SystemExit(f"{what} '{path}' has shape {data.shape}, template grid is {ref.shape[:3]}")
-    if not np.allclose(img.affine, ref.affine, atol=1e-3):
-        raise SystemExit(f"{what} '{path}' affine differs from the template affine:\n{img.affine}\nvs\n{ref.affine}")
+    if data.shape != ref.shape[:3] or not np.allclose(img.affine, ref.affine, atol=1e-3):
+        import sys
+        print(
+            f"[finalize_lesion] WARNING: {what} '{path}' has shape {data.shape} / affine mismatch "
+            f"with template grid {ref.shape[:3]} — resampling (order={interp_order}).",
+            file=sys.stderr,
+        )
+        img = resample_from_to(img, ref, order=interp_order, cval=0)
+        data = np.asanyarray(img.dataobj).squeeze()
     return data
 
 
@@ -53,11 +59,11 @@ def main():
     args = build_arg_parser().parse_args()
     ref = nib.load(args.template)
 
-    binary = load_on_grid(args.binary, ref, "binary mask") > 0
+    binary = load_on_grid(args.binary, ref, "binary mask", interp_order=0) > 0
     prob = None
     prob_is_binary = False
     if args.prob:
-        prob = np.nan_to_num(load_on_grid(args.prob, ref, "probability map").astype(np.float32))
+        prob = np.nan_to_num(load_on_grid(args.prob, ref, "probability map", interp_order=1).astype(np.float32))
         if not args.zscore:
             prob = np.clip(prob, 0.0, 1.0)
             prob_is_binary = np.unique(prob).size <= 2

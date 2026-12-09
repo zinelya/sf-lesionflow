@@ -1,26 +1,15 @@
-// SHIVA-WMH (Tsuchida A, Boutinaud P, et al., doi:10.1002/hbm.26548): runs the REAL,
-// pretrained 5-fold ResUnet3D SavedModel ensemble (github.com/pboutinaud/SHIVA_WMH,
-// v2/T1+FLAIR-WMH), not a heuristic proxy -- see CITATIONS.md and
-// bin/shivai_predict.py's docstring for the center-crop/normalize preprocessing this
-// pipeline's MNI-space inputs need before the model's fixed 160x214x176 input shape,
-// verified end-to-end before being wired in here.
-// NOTE: swi_mni is optional (pass [] when not available).
-// BUGS FIXED vs original lesion_segmentation.nf:
-//   1. Output path "${meta.id}__wmh_mask.nii.gz.nii.gz" -> "${meta.id}__wmh_mask.nii.gz"
-//   2. Output path "${meta.id}__wmh_map.nii.gz " (trailing space) removed
-//   3. Script check used $swi (undefined) instead of ${swi_mni}
 process SEGMENTATION_SHIVAI {
     tag "$meta.id"
     label 'process_gpu'
     container 'stanislasthoumyre/shivai:2.0.0'
 
     input:
-    tuple val(meta), path(t1_mni), path(flair_mni), path(swi_mni)
+    tuple val(meta), path(t1), path(flair), path(swi)
 
     output:
-    tuple val(meta), path("${meta.id}_space-FLAIR_seg-wmh_desc-shivai_dseg.nii.gz")     , emit: binary_mask
-    tuple val(meta), path("${meta.id}_space-FLAIR_seg-wmh_desc-shivai_probseg.nii.gz")  , emit: probability_map
-    path "versions.yml"                                                                 , emit: versions
+    tuple val(meta), path("${meta.id}__space-flair_seg-wmh_desc-shivai_dseg.nii.gz")     , emit: binary_mask
+    tuple val(meta), path("${meta.id}__space-flair_seg-wmh_desc-shivai_probseg.nii.gz")  , emit: probability_map , optional: true
+    path "versions.yml"                                                                  , emit: versions
 
     when:
     task.ext.when == null || task.ext.when
@@ -47,16 +36,16 @@ process SEGMENTATION_SHIVAI {
     export PATH="/opt/shivai-venv/bin:/opt/SynthSeg/scripts:/opt/ants-2.4.3/bin:\$PATH"
 
     mkdir -p shiva_input/${meta.id}/t1
-    cp ${t1_mni} shiva_input/${meta.id}/t1/T1.nii.gz
+    cp ${t1} shiva_input/${meta.id}/t1/T1.nii.gz
 
-    if [[ -f "${flair_mni}" ]]; then
+    if [[ -f "${flair}" ]]; then
         mkdir -p shiva_input/${meta.id}/flair
-        cp ${flair_mni} shiva_input/${meta.id}/flair/FLAIR.nii.gz
+        cp ${flair} shiva_input/${meta.id}/flair/FLAIR.nii.gz
     fi
 
-    if [[ -f "${swi_mni}" ]]; then
+    if [[ -f "${swi}" ]]; then
         mkdir -p shiva_input/${meta.id}/swi
-        cp ${swi_mni} shiva_input/${meta.id}/swi/SWI.nii.gz
+        cp ${swi} shiva_input/${meta.id}/swi/SWI.nii.gz
     fi
 
     shiva \
@@ -81,17 +70,70 @@ process SEGMENTATION_SHIVAI {
         ${voxels_size} \
         ${voxels_tolerance}
 
-    find shiva_out/results/segmentations/wmh_segmentation/${meta.id} \\
-        -name "*labelled*wmh.nii.gz" \\
-        -exec cp {} ${meta.id}_space-FLAIR_seg-wmh_desc-shivai_dseg.nii.gz  \\; 2>/dev/null || true
+    for seg in pvs wmh lac; do
+        seg_dir="shiva_out/results/segmentations/\${seg}_segmentation/${meta.id}"
+        if [[ -f "\${seg_dir}/labelled_\${seg}_flair-native-space.nii.gz" ]]; then
+            cp "\${seg_dir}/labelled_\${seg}_flair-native-space.nii.gz" \
+               "${meta.id}__space-flair_seg-\${seg}_desc-shivai_dseg.nii.gz"
+        elif [[ -f "\${seg_dir}/labelled_\${seg}_t1-native-space.nii.gz" ]]; then
+            cp "\${seg_dir}/labelled_\${seg}_t1-native-space.nii.gz" \
+               "${meta.id}__space-t1_seg-\${seg}_desc-shivai_dseg.nii.gz"
+        fi
+    done
 
     find shiva_out/results/segmentations/wmh_segmentation/${meta.id} \\
         -name "*wmh_map.nii.gz" \\
-        -exec cp {} ${meta.id}_space-FLAIR_seg-wmh_desc-shivai_probseg.nii.gz  \\; 2>/dev/null || true
+        -exec cp {} ${meta.id}__space-flair_seg-wmh_desc-shivai_probseg.nii.gz  \\; 2>/dev/null || true
 
-    find shiva_out/results/report/${meta.id} \\
-        -name "*.pdf" \\
-        -exec cp {} ${meta.id}__shivai_report.pdf \\; 2>/dev/null || true
+    cmb_file="shiva_out/results/segmentations/cmb_segmentation_swi-space/${meta.id}/labelled_cmb_swi-native-space.nii.gz"
+    if [[ -f "\${cmb_file}" ]]; then
+        cp "\${cmb_file}" "${meta.id}__space-swi_seg-cmb_desc-shivai_dseg.nii.gz"
+    fi
+
+    if [[ -f "$flair" ]]; then
+        for seg in pvs wmh lac; do
+            out="${meta.id}__space-flair_seg-\${seg}_desc-shivai_dseg.nii.gz"
+            if [[ -f "\$out" ]]; then
+                antsApplyTransforms -d 3 \
+                    -i  "\$out" \
+                    -r  "$flair" \
+                    -o  "\$out" \
+                    --interpolation NearestNeighbor
+            fi
+        done
+        for seg in pvs wmh lac; do
+            out="${meta.id}__space-flair_seg-\${seg}_desc-shivai_probseg.nii.gz"
+            if [[ -f "\$out" ]]; then
+                antsApplyTransforms -d 3 \
+                    -i  "\$out" \
+                    -r  "$flair" \
+                    -o  "\$out" \
+                    --interpolation linear
+            fi
+        done
+    fi
+
+    for seg in pvs wmh lac; do
+        out="${meta.id}__space-t1_seg-\${seg}_desc-shivai_dseg.nii.gz"
+        if [[ -f "\$out" ]]; then
+            antsApplyTransforms -d 3 \
+                -i  "\$out" \
+                -r  "$t1" \
+                -o  "\$out" \
+                --interpolation NearestNeighbor
+        fi
+    done
+
+    if [[ -f "$swi" ]]; then
+        out="${meta.id}__space-swi_seg-cmb_desc-shivai_dseg.nii.gz"
+        if [[ -f "\$out" ]]; then
+            antsApplyTransforms -d 3 \
+                -i  "\$out" \
+                -r  "$swi" \
+                -o  "\$out" \
+                --interpolation NearestNeighbor
+        fi
+    fi
 
     rm -rf shiva_input shiva_out .cache
 
@@ -105,8 +147,8 @@ process SEGMENTATION_SHIVAI {
     """
     shiva -h
 
-    touch ${meta.id}_space-FLAIR_seg-wmh_desc-shivai_dseg.nii.gz
-    touch ${meta.id}_space-FLAIR_seg-wmh_desc-shivai_probseg.nii.gz
+    touch ${meta.id}__space-FLAIR_seg-wmh_desc-shivai_dseg.nii.gz
+    touch ${meta.id}__space-FLAIR_seg-wmh_desc-shivai_probseg.nii.gz
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

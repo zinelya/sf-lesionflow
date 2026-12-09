@@ -21,18 +21,23 @@ process SEGMENTATION_SAMSEG {
     source /usr/local/freesurfer/SetUpFreeSurfer.sh
     set -u
 
-    # SAMSEG 7.4.1 crashes when T1 and FLAIR have different voxel grids (ragged numpy
-    # array in readCroppedImages → transpose fails). Resample FLAIR to T1 header space
-    # first so both inputs share the same dimensions before run_samseg sees them.
+    # SAMSEG 7.4.1 crashes on high-resolution images (e.g. 0.8mm 208x320x320) due to
+    # an integer overflow in BiasField.computePrecisionOfKroneckerProductBasisFunctions.
+    # Conform T1 to 1mm isotropic 256^3 (FreeSurfer standard) before SAMSEG.
+    mri_convert --conform ${t1_unstripped_mni} t1_conform.nii.gz
+
+    # SAMSEG 7.4.1 also crashes when T1 and FLAIR have different voxel grids (ragged
+    # numpy array in readCroppedImages → transpose fails). Resample FLAIR to the
+    # conformed T1 header space so both inputs share the same dimensions.
     mri_vol2vol \
         --mov ${flair_unstripped_mni} \
-        --targ ${t1_unstripped_mni} \
+        --targ t1_conform.nii.gz \
         --regheader \
         --o flair_in_t1_space.nii.gz \
         --no-save-reg
 
     mkdir -p samseg_out
-    run_samseg -i ${t1_unstripped_mni} -i flair_in_t1_space.nii.gz \
+    run_samseg -i t1_conform.nii.gz -i flair_in_t1_space.nii.gz \
                --out samseg_out \
                --lesion \
                --lesion-mask-pattern 0 1 \
@@ -53,11 +58,11 @@ process SEGMENTATION_SAMSEG {
         ls samseg_out/posteriors >&2 || true
         exit 1
     fi
-    rm -rf samseg_out flair_in_t1_space.nii.gz
+    rm -rf samseg_out flair_in_t1_space.nii.gz t1_conform.nii.gz
 
-    # SAMSEG outputs in the space of its first -i argument (T1). Resample both outputs
-    # to FLAIR space so the voxel grid matches the reference template used by
-    # LESION_FINALIZE (which uses FLAIR as the grid reference in native mode).
+    # SAMSEG outputs in the space of its first -i argument (conformed T1). Resample
+    # both outputs to FLAIR space so the voxel grid matches the reference template
+    # used by LESION_FINALIZE (which uses FLAIR as the grid reference in native mode).
     # In MNI mode T1 and FLAIR share the same grid, so this is a no-op.
     mri_vol2vol \
         --mov ${meta.id}_samseg_binary_t1space.nii.gz \
