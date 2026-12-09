@@ -66,14 +66,14 @@ progress_header() {
 # sif_name:local_docker_image -- keep in sync with conf/offline.config
 # -----------------------------------------------------------------------------
 LOCAL_IMAGES=(
-    "lst_ai.sif:frheault/sf-lesionflow-lst_ai:1.2.0"
-    "wmh_synthseg.sif:frheault/sf-lesionflow-wmh_synthseg:1.0.0"
+    "lst_ai.sif:jqmcginnis/lst-ai:v2.0.0rc1-cpu"
+    "wmh_synthseg.sif:stanislasthoumyre/wmh-synthseg-minimal:1.0.0"
     "fast_outlier.sif:frheault/sf-lesionflow-fast_outlier:1.0.0"
     "flames.sif:frheault/sf-lesionflow-flames:1.0.0"
     "truenet.sif:frheault/sf-lesionflow-truenet:1.0.0"
     "bawil.sif:frheault/sf-lesionflow-bawil:1.0.0"
     "mimosa.sif:frheault/sf-lesionflow-mimosa:1.0.0"
-    "shivai.sif:frheault/sf-lesionflow-shivai:1.0.0"
+    "shivai.sif:stanislasthoumyre/shivai:2.0.0"
     "mindglide.sif:frheault/sf-lesionflow-mindglide:1.0.0"
     "segcsvd.sif:frheault/sf-lesionflow-segcsvd:rc03"
 )
@@ -126,14 +126,14 @@ fi
 # -----------------------------------------------------------------------------
 PUBLIC_IMAGES=(
     # --- sf-lesionflow custom containers (DockerHub: frheault/) ---
-    "frheault/sf-lesionflow-lst_ai:1.2.0"
-    "frheault/sf-lesionflow-wmh_synthseg:1.0.0"
+    "jqmcginnis/lst-ai:v2.0.0rc1-cpu"
+    "docker.io/stanislasthoumyre/wmh-synthseg-minimal:1.0.0"
     "frheault/sf-lesionflow-fast_outlier:1.0.0"
     "frheault/sf-lesionflow-flames:1.0.0"
     "frheault/sf-lesionflow-truenet:1.0.0"
     "frheault/sf-lesionflow-bawil:1.0.0"
     "frheault/sf-lesionflow-mimosa:1.0.0"
-    "frheault/sf-lesionflow-shivai:1.0.0"
+    "stanislasthoumyre/shivai:2.0.0"
     "frheault/sf-lesionflow-segcsvd:rc03"
     "frheault/sf-lesionflow-mindglide:1.0.0"
     # --- nf-neuro standard modules ---
